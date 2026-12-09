@@ -1,0 +1,36 @@
+name: Auto Sync Auction Cars
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # Har 5 minutda avtomatik ishlaydi
+  workflow_dispatch:          # Istalgan vaqt qo'lda ham ishga tushirish mumkin
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install requests beautifulsoup4 deep-translator
+
+      - name: Run auction scraper and translator
+        run: python scripts/update_cars.py
+
+      - name: Commit and push changes to cars.json
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add cars.json
+          git diff --staged --quiet || git commit -m "Auto update cars.json"
+          git push
