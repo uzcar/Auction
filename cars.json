@@ -1,0 +1,34 @@
+[
+  {
+    "source": "Happycar",
+    "source_label": "Happycar (해피카)",
+    "id": "HC-1001",
+    "title": "Hyundai Avante CN7 1.6 Smart",
+    "price": "9,800,000원",
+    "mileage": "74,500 km",
+    "fuel": "Benzin",
+    "color": "Oq",
+    "auction_date": "2026-12-10 15:00",
+    "condition": "Old bamper shikastlangan, yura oladi",
+    "images": [
+      "https://via.placeholder.com/600x400?text=Happycar+Avante+1",
+      "https://via.placeholder.com/600x400?text=Happycar+Avante+2"
+    ]
+  },
+  {
+    "source": "Wind Motors",
+    "source_label": "Wind Motors (윈드모터스)",
+    "id": "WM-2045",
+    "title": "Kia K5 DL3 2.0 Noblesse",
+    "price": "12,400,000원",
+    "mileage": "51,200 km",
+    "fuel": "LPG (Gaz)",
+    "color": "Qora",
+    "auction_date": "2026-12-11 14:00",
+    "condition": "Kapot almashgan, orqa bamperda yengil chiziq bor",
+    "images": [
+      "https://via.placeholder.com/600x400?text=Windmotors+K5+1",
+      "https://via.placeholder.com/600x400?text=Windmotors+K5+2"
+    ]
+  }
+]
