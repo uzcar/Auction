@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Korea Avtoo Auksion</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--tg-theme-bg-color, #f0f2f5);
+      color: var(--tg-theme-text-color, #111111);
+      margin: 0;
+      padding: 12px;
+    }
+    h2 {
+      text-align: center;
+      margin: 6px 0 12px 0;
+      font-size: 20px;
+    }
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--tg-theme-hint-color, #666666);
+      margin-bottom: 10px;
+    }
+    .search-box {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #cccccc;
+      background: var(--tg-theme-secondary-bg-color, #ffffff);
+      color: var(--tg-theme-text-color, #111111);
+      box-sizing: border-box;
+      margin-bottom: 10px;
+      font-size: 15px;
+      outline: none;
+    }
+    .filters {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .filter-btn {
+      flex: 1;
+      padding: 9px 6px;
+      border-radius: 8px;
+      border: 1px solid #2481cc;
+      background: transparent;
+      color: var(--tg-theme-text-color, #111111);
+      font-weight: bold;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .filter-btn.active {
+      background: #2481cc;
+      color: #ffffff;
+    }
+    .car-card {
+      background: var(--tg-theme-secondary-bg-color, #ffffff);
+      border-radius: 14px;
+      overflow: hidden;
+      margin-bottom: 16px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+    }
+    .gallery {
+      display: flex;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      background: #000000;
+    }
+    .gallery img {
+      width: 100%;
+      height: 220px;
+      object-fit: cover;
+      flex-shrink: 0;
+      scroll-snap-align: start;
+    }
+    .info {
+      padding: 14px;
+    }
+    .badge {
+      display: inline-block;
+      background: #eef6ff;
+      color: #1d4ed8;
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: bold;
+      margin-bottom: 6px;
+    }
+    .title {
+      font-size: 17px;
+      font-weight: bold;
+      margin: 0 0 6px 0;
+    }
+    .price {
+      font-size: 16px;
+      color: #16a34a;
+      font-weight: bold;
+      margin-bottom: 8px;
+    }
+    .specs {
+      font-size: 14px;
+      line-height: 1.55;
+      color: var(--tg-theme-hint-color, #555555);
+      margin-bottom: 12px;
+    }
+    .order-btn {
+      width: 100%;
+      padding: 12px;
+      background-color: var(--tg-theme-button-color, #2481cc);
+      color: var(--tg-theme-button-text-color, #ffffff);
+      border: none;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .empty-msg {
+      text-align: center;
+      padding: 24px;
+      font-size: 14px;
+      color: var(--tg-theme-hint-color, #666666);
+    }
+  </style>
+</head>
+<body>
+  <h2>🇰🇷 Korea Avtoo Auksion</h2>
+
+  <div class="top-bar">
+    <span>🔄 Avto-yangilanish: 30s</span>
+    <span id="last-sync">Yuklanmoqda...</span>
+  </div>
+
+  <input
+    type="text"
+    id="search"
+    class="search-box"
+    placeholder="Model yoki holat bo'yicha qidirish..."
+    oninput="applyFilters()"
+  >
+
+  <div class="filters">
+    <button class="filter-btn active" onclick="setSource('ALL', this)">Barchasi</button>
+    <button class="filter-btn" onclick="setSource('Happycar', this)">Happycar</button>
+    <button class="filter-btn" onclick="setSource('Wind Motors', this)">윈드모터스</button>
+  </div>
+
+  <div id="catalog" class="empty-msg">Ma'lumotlar yuklanmoqda...</div>
+
+  <script>
+    const tg = window.Telegram.WebApp;
+    tg.expand();
+
+    let allCars = [];
+    let selectedSource = 'ALL';
+
+    function formatTimeNow() {
+      const now = new Date();
+      return now.toTimeString().slice(0, 8);
+    }
+
+    function loadCatalog(isInitial = false) {
+      fetch('cars.json?v=' + Date.now())
+        .then(res => {
+          if (!res.ok) throw new Error('Network error');
+          return res.json();
+        })
+        .then(data => {
+          const list = Array.isArray(data) ? data : [];
+          const changed = JSON.stringify(list) !== JSON.stringify(allCars);
+          if (isInitial || changed) {
+            allCars = list;
+            applyFilters();
+          }
+          document.getElementById('last-sync').innerText = 'Yangilandi: ' + formatTimeNow();
+        })
+        .catch(() => {
+          if (isInitial) {
+            document.getElementById('catalog').innerHTML =
+              "<div class='empty-msg'>Hozircha mashinalar ro'yxati bo'sh yoki cars.json topilmadi.</div>";
+          }
+        });
+    }
+
+    function setSource(source, btn) {
+      selectedSource = source;
+      document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      applyFilters();
+    }
+
+    function applyFilters() {
+      const q = document.getElementById('search').value.trim().toLowerCase();
+      const filtered = allCars.filter(car => {
+        const matchSource = (selectedSource === 'ALL') || (car.source === selectedSource);
+        const searchable = [
+          car.title || '',
+          car.condition || '',
+          car.fuel || '',
+          car.color || '',
+          car.source_label || ''
+        ].join(' ').toLowerCase();
+        const matchText = !q || searchable.includes(q);
+        return matchSource && matchText;
+      });
+      renderCars(filtered);
+    }
+
+    function renderCars(cars) {
+      const container = document.getElementById('catalog');
+      if (!cars.length) {
+        container.innerHTML = "<div class='empty-msg'>Mos mashina topilmadi.</div>";
+        return;
+      }
+
+      container.innerHTML = cars.map(car => {
+        const imgs = (car.images || [])
+          .map(url => `<img src="${url}" alt="${car.title || 'Avto'}" loading="lazy">`)
+          .join('');
+
+        const safeTitle = String(car.title || '').replace(/'/g, "").replace(/"/g, "");
+        const safeId = String(car.id || '').replace(/'/g, "");
+        const safeSource = String(car.source || '').replace(/'/g, "");
+
+        return `
+          <div class="car-card">
+            <div class="gallery">${imgs}</div>
+            <div class="info">
+              <span class="badge">🏛 ${car.source_label || car.source || 'Auksion'}</span>
+              <div class="title">${car.title || 'Nomsiz model'}</div>
+              <div class="price">💰 Narx / Boshlang'ich: ${car.price || '-'}</div>
+              <div class="specs">
+                🛣 Probeg: <b>${car.mileage || '-'}</b><br>
+                ⛽ Yoqilg'i: <b>${car.fuel || '-'}</b> | 🎨 Rang: <b>${car.color || '-'}</b><br>
+                📅 Tugash / Auksion: <b>${car.auction_date || '-'}</b><br>
+                📋 Holati / Shikast: ${car.condition || '-'}
+              </div>
+              <button class="order-btn" onclick="orderCar('${safeSource}', '${safeId}', '${safeTitle}')">
+                📩 So'rov yuborish
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function orderCar(source, id, title) {
+      tg.sendData(JSON.stringify({
+        action: 'order_car',
+        source: source,
+        car_id: id,
+        car_title: title
+      }));
+    }
+
+    loadCatalog(true);
+    setInterval(() => loadCatalog(false), 30000);
+  </script>
+</body>
+</html>
