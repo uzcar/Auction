@@ -78,7 +78,6 @@ def is_menu_or_site_noise(text: str, url: str = "") -> bool:
 
 
 def is_real_image_bytes(data: bytes, content_type: str) -> bool:
-    # Juda kichik (masalan 3 KB dan kam icon/banner) yoki rasm bo'lmagan fayllarni o'tkazib yuboramiz
     if not data or len(data) < 3000:
         return False
     ct = (content_type or "").lower()
