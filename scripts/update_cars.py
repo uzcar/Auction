@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import time
 from urllib.parse import urljoin, urlparse
 import requests
 from bs4 import BeautifulSoup
@@ -17,8 +18,14 @@ OUTPUT_FILE = "cars.json"
 
 SESSION = requests.Session()
 SESSION.headers.update({
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
     "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Connection": "keep-alive",
 })
 
 translator = GoogleTranslator(source="ko", target="uz")
@@ -44,10 +51,11 @@ TERMS = {
     "보관": "Saqlash joyi",
 }
 
-SKIP_WORDS = (
+BAD_WORDS = (
     "logo", "icon", "btn", "button", "banner", "blank", "spacer",
     "header", "footer", "menu", "gnb", "lnb", "arrow", "prev", "next",
-    "kakao", "naver", "youtube", "facebook", "insta", "loading", "noimg"
+    "kakao", "naver", "youtube", "facebook", "insta", "loading", "noimg",
+    "thumb_", "s_", "ico_", "bg_", "pop_close", "top_btn"
 )
 
 
@@ -72,6 +80,30 @@ def ko_to_uz(text: str) -> str:
     return out
 
 
+def safe_get(url: str, referer: str = "", timeout: int = 22, retries: int = 3):
+    headers = {}
+    if referer:
+        headers["Referer"] = referer
+
+    for attempt in range(1, retries + 1):
+        try:
+            resp = SESSION.get(url, headers=headers, timeout=timeout)
+            if resp.status_code == 200 and resp.text:
+                # Koreys saytlari ko'pincha EUC-KR yoki UTF-8 ishlatadi
+                raw_low = resp.text[:1500].lower()
+                if "euc-kr" in raw_low:
+                    resp.encoding = "euc-kr"
+                elif "utf-8" in raw_low:
+                    resp.encoding = "utf-8"
+                else:
+                    resp.encoding = resp.apparent_encoding or "utf-8"
+                return resp
+        except Exception:
+            if attempt < retries:
+                time.sleep(0.8 * attempt)
+    return None
+
+
 def load_existing_cars():
     if not os.path.exists(OUTPUT_FILE):
         return []
@@ -83,56 +115,100 @@ def load_existing_cars():
         return []
 
 
-def is_valid_car_image(full_url: str) -> bool:
-    if not full_url:
-        return False
-    low = full_url.lower()
-    if low.startswith("data:") or low.startswith("blob:"):
-        return False
-    parsed = urlparse(full_url)
+def clean_image_url(raw_url: str, page_url: str) -> str:
+    if not raw_url:
+        return ""
+    u = raw_url.replace("\\/", "/").strip().strip("'\"\\")
+    if not u or u.startswith(("data:", "blob:", "javascript:", "#")):
+        return ""
+    full = urljoin(page_url, u)
+    parsed = urlparse(full)
     if parsed.scheme not in ("http", "https"):
-        return False
-    if any(w in low for w in SKIP_WORDS):
-        return False
-    return True
+        return ""
+    low = full.lower()
+    if any(w in low for w in BAD_WORDS):
+        return ""
+    return full
 
 
-def extract_all_images(html_text: str, soup: BeautifulSoup, page_url: str):
-    """Sahifa ichidagi barcha haqiqiy rasmlarni tartib bilan oladi."""
+def extract_detail_images(html_text: str, soup: BeautifulSoup, page_url: str):
     images = []
     seen = set()
 
-    def push(raw_url: str):
-        if not raw_url:
-            return
-        u = raw_url.strip().strip("'\"\\")
-        if not u:
-            return
-        full = urljoin(page_url, u)
-        if full not in seen and is_valid_car_image(full):
-            seen.add(full)
-            images.append(full)
+    def add(u):
+        clean = clean_image_url(u, page_url)
+        if clean and clean not in seen:
+            seen.add(clean)
+            images.append(clean)
 
-    # 1. Barcha <img> teglari
+    # 1. Barcha <img> atributlari
     for img in soup.find_all("img"):
-        for attr in ("src", "data-src", "data-original", "data-lazy-src", "data-url", "data-img"):
+        for attr in ("src", "data-src", "data-original", "data-lazy-src", "data-lazy", "data-url", "data-img"):
             val = img.get(attr)
             if val:
-                push(val)
+                add(val)
+        srcset = img.get("srcset")
+        if srcset:
+            for part in srcset.split(","):
+                candidate = part.strip().split(" ")[0]
+                if candidate:
+                    add(candidate)
 
-    # 2. onclick / href / style ichidagi rasm manzillari
+    # 2. onclick, style, data-* atributlardagi rasm havolalari
     for tag in soup.find_all(True):
-        for attr in ("onclick", "style", "data-bg", "data-image"):
+        for attr in ("onclick", "style", "data-bg", "data-image", "data-photo", "href"):
             val = tag.get(attr)
             if val:
-                for m in re.findall(r"""([^\s'"()<>]+\.(?:jpg|jpeg|png|webp|gif)(?:\?[^\s'"()<>]*)?)""", str(val), re.IGNORECASE):
-                    push(m)
+                for m in re.findall(
+                    r"""([^\s'"()<>\\]+\.(?:jpg|jpeg|png|webp|gif)(?:\?[^\s'"()<>\\]*)?)""",
+                    str(val),
+                    re.IGNORECASE,
+                ):
+                    add(m)
 
-    # 3. Skript va HTML matnidagi barcha rasm URL'lari
-    for m in re.findall(r"""(?:https?://|/|\.\./)[^\s"'()<>]+\.(?:jpg|jpeg|png|webp)(?:\?[^\s"'()<>]*)?""", html_text, re.IGNORECASE):
-        push(m)
+    # 3. HTML va inline JS ichidagi barcha rasm yo'llari
+    for m in re.findall(
+        r"""(?:https?:\\?/\\?/|/|\.\./)[^\s"'()<>\\]+\.(?:jpg|jpeg|png|webp)(?:\?[^\s"'()<>\\]*)?""",
+        html_text,
+        re.IGNORECASE,
+    ):
+        add(m)
 
     return images
+
+
+def extract_detail_urls_from_element(el, base_url: str):
+    urls = []
+    seen = set()
+
+    def push(u):
+        if not u:
+            return
+        full = urljoin(base_url, u.replace("\\/", "/").strip().strip("'\""))
+        parsed = urlparse(full)
+        if parsed.scheme in ("http", "https") and full not in seen:
+            seen.add(full)
+            urls.append(full)
+
+    # Oddiy <a href="...">
+    for a in el.find_all("a", href=True):
+        href = a["href"].strip()
+        if href and not href.startswith(("javascript:", "#")):
+            push(href)
+
+    raw = str(el)
+
+    # To'g'ridan-to'g'ri .php?.... view havolalar
+    for m in re.findall(r"""(/[^\s"'()<>]*view[^\s"'()<>]*\?[^\s"'()<>]*)""", raw, re.IGNORECASE):
+        push(m)
+
+    # JS funksiyalar ichidagi ID'lar: fnView(12345), goDetail('12345'), view('12345', ...)
+    for fn_id in re.findall(r"""(?:view|detail|board|move|go|open)[A-Za-z0-9_]*\s*\(\s*['"]?(\d{2,10})['"]?""", raw, re.IGNORECASE):
+        push(f"/sub02/sub02_1_view.php?gubun2=&idx={fn_id}")
+        push(f"/view.php?idx={fn_id}")
+        push(f"/view.php?no={fn_id}")
+
+    return urls[:8]
 
 
 def parse_table_fields(soup: BeautifulSoup):
@@ -200,139 +276,136 @@ def extract_specs(text: str, kv: dict):
 def fetch_windmotors():
     items = []
     idx_list = []
+    active_list_url = WINDMOTORS_LISTS[0]
 
     for list_url in WINDMOTORS_LISTS:
-        try:
-            r = SESSION.get(list_url, timeout=20)
-            if r.status_code != 200:
-                continue
-            r.encoding = r.apparent_encoding
-            html = r.text
-            found = (
-                re.findall(r"sub02_1_view\.php\?[^\"'\s>]*idx=(\d+)", html)
-                + re.findall(r"idx=(\d+)", html)
-                + re.findall(r"['\"]idx['\"]\s*[:=]\s*['\"]?(\d+)", html)
-            )
-            for idx_val in found:
-                if idx_val not in idx_list:
-                    idx_list.append(idx_val)
-        except Exception:
+        r = safe_get(list_url, referer=WINDMOTORS_BASE)
+        if not r:
             continue
+        active_list_url = r.url
+        html = r.text
+        found = (
+            re.findall(r"sub02_1_view\.php\?[^\"'\s>]*idx=(\d+)", html)
+            + re.findall(r"idx=(\d+)", html)
+            + re.findall(r"['\"]idx['\"]\s*[:=]\s*['\"]?(\d+)", html)
+        )
+        for idx_val in found:
+            if idx_val not in idx_list:
+                idx_list.append(idx_val)
 
     if not idx_list:
-        idx_list = [str(i) for i in range(134585, 134570, -1)]
+        idx_list = [str(i) for i in range(134590, 134565, -1)]
 
     for idx_val in idx_list[:25]:
         view_url = f"{WINDMOTORS_BASE}/sub02/sub02_1_view.php?gubun2=&idx={idx_val}"
-        try:
-            r = SESSION.get(view_url, headers={"Referer": WINDMOTORS_LISTS[0]}, timeout=20)
-            if r.status_code != 200:
-                continue
-            r.encoding = r.apparent_encoding
-            soup = BeautifulSoup(r.text, "html.parser")
-            imgs = extract_all_images(r.text, soup, r.url)
-            kv = parse_table_fields(soup)
-            full_text = " ".join(soup.get_text(" ", strip=True).split())
-
-            if not imgs:
-                continue
-
-            price, mileage, fuel, color = extract_specs(full_text, kv)
-            lot_match = re.search(r"(?:NO\s*)?(\d{2}-\d+|\d{4}-\d+)", full_text)
-            lot_id = lot_match.group(1) if lot_match else idx_val
-
-            car_name = ""
-            for k, v in kv.items():
-                if "차명" in k or "모델" in k or "차량명" in k:
-                    car_name = v
-                    break
-            title_src = car_name if car_name else full_text[:80]
-
-            items.append({
-                "source": "Wind Motors",
-                "source_label": "Wind Motors (윈드모터스)",
-                "id": lot_id,
-                "title": ko_to_uz(title_src),
-                "price": price,
-                "mileage": mileage,
-                "fuel": fuel,
-                "color": color,
-                "auction_date": "Faol auksion",
-                "condition": ko_to_uz(full_text[:220]),
-                "detail_url": view_url,
-                "images": imgs,
-            })
-        except Exception:
+        r = safe_get(view_url, referer=active_list_url)
+        if not r:
             continue
+
+        soup = BeautifulSoup(r.text, "html.parser")
+        imgs = extract_detail_images(r.text, soup, r.url)
+        kv = parse_table_fields(soup)
+        full_text = " ".join(soup.get_text(" ", strip=True).split())
+
+        if not imgs:
+            continue
+
+        price, mileage, fuel, color = extract_specs(full_text, kv)
+        lot_match = re.search(r"(?:NO\s*)?(\d{2}-\d+|\d{4}-\d+)", full_text)
+        lot_id = lot_match.group(1) if lot_match else idx_val
+
+        car_name = ""
+        for k, v in kv.items():
+            if "차명" in k or "모델" in k or "차량명" in k:
+                car_name = v
+                break
+        title_src = car_name if car_name else full_text[:80]
+
+        items.append({
+            "source": "Wind Motors",
+            "source_label": "Wind Motors (윈드모터스)",
+            "id": lot_id,
+            "title": ko_to_uz(title_src),
+            "price": price,
+            "mileage": mileage,
+            "fuel": fuel,
+            "color": color,
+            "auction_date": "Faol auksion",
+            "condition": ko_to_uz(full_text[:220]),
+            "detail_url": r.url,
+            "images": imgs,
+        })
 
     return items
 
 
 def fetch_happycar():
     items = []
-    try:
-        resp = SESSION.get(HAPPYCAR_URL, timeout=25)
-        resp.encoding = resp.apparent_encoding
-        soup = BeautifulSoup(resp.text, "html.parser")
+    resp = safe_get(HAPPYCAR_URL, referer=HAPPYCAR_URL)
+    if not resp:
+        return items
 
-        cards = soup.select("li, .item, .list-item, .car-item, tr, div[class*='car'], div[class*='list']")
-        seen = set()
+    soup = BeautifulSoup(resp.text, "html.parser")
+    cards = soup.select("li, .item, .list-item, .car-item, tr, div[class*='car'], div[class*='list']")
+    seen = set()
 
-        for card in cards:
-            raw_text = " ".join(card.get_text(" ", strip=True).split())
-            if len(raw_text) < 12:
+    for card in cards:
+        raw_text = " ".join(card.get_text(" ", strip=True).split())
+        if len(raw_text) < 12:
+            continue
+
+        key = raw_text[:60]
+        if key in seen:
+            continue
+        seen.add(key)
+
+        imgs = extract_detail_images(str(card), card, resp.url)
+        detail_urls = extract_detail_urls_from_element(card, resp.url)
+        chosen_detail_url = ""
+        kv = {}
+
+        for d_url in detail_urls:
+            dr = safe_get(d_url, referer=resp.url, timeout=16, retries=2)
+            if not dr:
                 continue
-
-            key = raw_text[:60]
-            if key in seen:
-                continue
-            seen.add(key)
-
-            imgs = extract_all_images(str(card), card, resp.url)
-            link_tag = card.find("a", href=True)
-            detail_url = urljoin(resp.url, link_tag["href"]) if link_tag and not link_tag["href"].startswith("javascript") else ""
-            kv = {}
-
-            if detail_url:
-                try:
-                    dr = SESSION.get(detail_url, headers={"Referer": resp.url}, timeout=15)
-                    if dr.status_code == 200:
-                        dr.encoding = dr.apparent_encoding
-                        dsoup = BeautifulSoup(dr.text, "html.parser")
-                        kv = parse_table_fields(dsoup)
-                        for u in extract_all_images(dr.text, dsoup, dr.url):
-                            if u not in imgs:
-                                imgs.append(u)
-                        raw_text = f"{raw_text} {' '.join(dsoup.get_text(' ', strip=True).split())[:300]}"
-                except Exception:
-                    pass
-
-            if not imgs:
-                continue
-
-            price, mileage, fuel, color = extract_specs(raw_text, kv)
-            lot_match = re.search(r"(?:NO\s*)?(\d{4}-\d+)", raw_text)
-            lot_id = lot_match.group(1) if lot_match else f"HC-{len(items) + 1}"
-
-            items.append({
-                "source": "Happycar",
-                "source_label": "Happycar (해피카)",
-                "id": lot_id,
-                "title": ko_to_uz(raw_text[:80]),
-                "price": price,
-                "mileage": mileage,
-                "fuel": fuel,
-                "color": color,
-                "auction_date": "Faol auksion",
-                "condition": ko_to_uz(raw_text[:180]),
-                "detail_url": detail_url,
-                "images": imgs,
-            })
-
-            if len(items) >= 20:
+            dsoup = BeautifulSoup(dr.text, "html.parser")
+            d_imgs = extract_detail_images(dr.text, dsoup, dr.url)
+            if d_imgs:
+                chosen_detail_url = dr.url
+                kv = parse_table_fields(dsoup)
+                # Ichki sahifa rasmlarini ustun qo'yib, qo'shimchalarini qo'shamiz
+                merged = list(d_imgs)
+                for u in imgs:
+                    if u not in merged:
+                        merged.append(u)
+                imgs = merged
+                raw_text = f"{raw_text} {' '.join(dsoup.get_text(' ', strip=True).split())[:300]}"
                 break
-    except Exception as e:
-        print("[Happycar] Xato:", e)
+
+        if not imgs:
+            continue
+
+        price, mileage, fuel, color = extract_specs(raw_text, kv)
+        lot_match = re.search(r"(?:NO\s*)?(\d{4}-\d+)", raw_text)
+        lot_id = lot_match.group(1) if lot_match else f"HC-{len(items) + 1}"
+
+        items.append({
+            "source": "Happycar",
+            "source_label": "Happycar (해피카)",
+            "id": lot_id,
+            "title": ko_to_uz(raw_text[:80]),
+            "price": price,
+            "mileage": mileage,
+            "fuel": fuel,
+            "color": color,
+            "auction_date": "Faol auksion",
+            "condition": ko_to_uz(raw_text[:180]),
+            "detail_url": chosen_detail_url,
+            "images": imgs,
+        })
+
+        if len(items) >= 20:
+            break
 
     return items
 
@@ -347,7 +420,12 @@ def main():
     if fresh:
         with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
             json.dump(fresh, f, ensure_ascii=False, indent=2)
-        print(f"Yangilandi: WindMotors={len(wind)}, Happycar={len(happy)}")
+        wm_imgs = sum(len(x.get("images", [])) for x in wind)
+        hc_imgs = sum(len(x.get("images", [])) for x in happy)
+        print(
+            f"Yangilandi: WindMotors={len(wind)} ({wm_imgs} rasm), "
+            f"Happycar={len(happy)} ({hc_imgs} rasm)"
+        )
     else:
         with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
             json.dump(existing, f, ensure_ascii=False, indent=2)
