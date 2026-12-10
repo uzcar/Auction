@@ -1,7 +1,7 @@
 import json
 import os
 import re
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 import requests
 from bs4 import BeautifulSoup
 from deep_translator import GoogleTranslator
@@ -15,10 +15,11 @@ WINDMOTORS_LISTS = [
 ]
 OUTPUT_FILE = "cars.json"
 
-HEADERS = {
+SESSION = requests.Session()
+SESSION.headers.update({
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
-}
+})
 
 translator = GoogleTranslator(source="ko", target="uz")
 cache = {}
@@ -42,6 +43,12 @@ TERMS = {
     "명의이전": "Nomga o'tkazish mumkin",
     "보관": "Saqlash joyi",
 }
+
+SKIP_WORDS = (
+    "logo", "icon", "btn", "button", "banner", "blank", "spacer",
+    "header", "footer", "menu", "gnb", "lnb", "arrow", "prev", "next",
+    "kakao", "naver", "youtube", "facebook", "insta", "loading", "noimg"
+)
 
 
 def ko_to_uz(text: str) -> str:
@@ -76,38 +83,59 @@ def load_existing_cars():
         return []
 
 
-def extract_images(html_text: str, soup: BeautifulSoup, base_url: str):
+def is_valid_car_image(full_url: str) -> bool:
+    if not full_url:
+        return False
+    low = full_url.lower()
+    if low.startswith("data:") or low.startswith("blob:"):
+        return False
+    parsed = urlparse(full_url)
+    if parsed.scheme not in ("http", "https"):
+        return False
+    if any(w in low for w in SKIP_WORDS):
+        return False
+    return True
+
+
+def extract_all_images(html_text: str, soup: BeautifulSoup, page_url: str):
+    """Sahifa ichidagi barcha haqiqiy rasmlarni tartib bilan oladi."""
     images = []
     seen = set()
 
-    def add_img(raw_src: str):
-        if not raw_src:
+    def push(raw_url: str):
+        if not raw_url:
             return
-        s = raw_src.strip().strip("'\"")
-        if not s or s.startswith("data:image"):
+        u = raw_url.strip().strip("'\"\\")
+        if not u:
             return
-        lower = s.lower()
-        if any(skip in lower for skip in ["logo", "icon", "btn", "banner", "blank", "spacer", "header", "footer", "menu"]):
-            return
-        full = urljoin(base_url, s)
-        if full not in seen:
+        full = urljoin(page_url, u)
+        if full not in seen and is_valid_car_image(full):
             seen.add(full)
             images.append(full)
 
+    # 1. Barcha <img> teglari
     for img in soup.find_all("img"):
-        for attr in ("src", "data-src", "data-original", "data-lazy-src", "data-url"):
+        for attr in ("src", "data-src", "data-original", "data-lazy-src", "data-url", "data-img"):
             val = img.get(attr)
             if val:
-                add_img(val)
+                push(val)
 
-    for match in re.findall(r"""['"]([^'"]+\.(?:jpg|jpeg|png|webp)(?:\?[^'"]*)?)['"]""", html_text, re.IGNORECASE):
-        add_img(match)
+    # 2. onclick / href / style ichidagi rasm manzillari
+    for tag in soup.find_all(True):
+        for attr in ("onclick", "style", "data-bg", "data-image"):
+            val = tag.get(attr)
+            if val:
+                for m in re.findall(r"""([^\s'"()<>]+\.(?:jpg|jpeg|png|webp|gif)(?:\?[^\s'"()<>]*)?)""", str(val), re.IGNORECASE):
+                    push(m)
 
-    return images[:25]
+    # 3. Skript va HTML matnidagi barcha rasm URL'lari
+    for m in re.findall(r"""(?:https?://|/|\.\./)[^\s"'()<>]+\.(?:jpg|jpeg|png|webp)(?:\?[^\s"'()<>]*)?""", html_text, re.IGNORECASE):
+        push(m)
+
+    return images
 
 
 def parse_table_fields(soup: BeautifulSoup):
-    """HTML jadvaldagi <th>/<td> juftliklarini o'qib oladi."""
     kv = {}
     for tr in soup.find_all("tr"):
         cells = tr.find_all(["th", "td"])
@@ -175,12 +203,16 @@ def fetch_windmotors():
 
     for list_url in WINDMOTORS_LISTS:
         try:
-            r = requests.get(list_url, headers=HEADERS, timeout=20)
+            r = SESSION.get(list_url, timeout=20)
             if r.status_code != 200:
                 continue
             r.encoding = r.apparent_encoding
             html = r.text
-            found = re.findall(r"idx=(\d+)", html) + re.findall(r"['\"]idx['\"]\s*[:=]\s*['\"]?(\d+)", html)
+            found = (
+                re.findall(r"sub02_1_view\.php\?[^\"'\s>]*idx=(\d+)", html)
+                + re.findall(r"idx=(\d+)", html)
+                + re.findall(r"['\"]idx['\"]\s*[:=]\s*['\"]?(\d+)", html)
+            )
             for idx_val in found:
                 if idx_val not in idx_list:
                     idx_list.append(idx_val)
@@ -188,17 +220,17 @@ def fetch_windmotors():
             continue
 
     if not idx_list:
-        idx_list = [str(i) for i in range(134585, 134565, -1)]
+        idx_list = [str(i) for i in range(134585, 134570, -1)]
 
     for idx_val in idx_list[:25]:
         view_url = f"{WINDMOTORS_BASE}/sub02/sub02_1_view.php?gubun2=&idx={idx_val}"
         try:
-            r = requests.get(view_url, headers=HEADERS, timeout=20)
+            r = SESSION.get(view_url, headers={"Referer": WINDMOTORS_LISTS[0]}, timeout=20)
             if r.status_code != 200:
                 continue
             r.encoding = r.apparent_encoding
             soup = BeautifulSoup(r.text, "html.parser")
-            imgs = extract_images(r.text, soup, r.url)
+            imgs = extract_all_images(r.text, soup, r.url)
             kv = parse_table_fields(soup)
             full_text = " ".join(soup.get_text(" ", strip=True).split())
 
@@ -239,7 +271,7 @@ def fetch_windmotors():
 def fetch_happycar():
     items = []
     try:
-        resp = requests.get(HAPPYCAR_URL, headers=HEADERS, timeout=25)
+        resp = SESSION.get(HAPPYCAR_URL, timeout=25)
         resp.encoding = resp.apparent_encoding
         soup = BeautifulSoup(resp.text, "html.parser")
 
@@ -256,19 +288,19 @@ def fetch_happycar():
                 continue
             seen.add(key)
 
-            imgs = extract_images(str(card), card, resp.url)
+            imgs = extract_all_images(str(card), card, resp.url)
             link_tag = card.find("a", href=True)
             detail_url = urljoin(resp.url, link_tag["href"]) if link_tag and not link_tag["href"].startswith("javascript") else ""
             kv = {}
 
             if detail_url:
                 try:
-                    dr = requests.get(detail_url, headers=HEADERS, timeout=15)
+                    dr = SESSION.get(detail_url, headers={"Referer": resp.url}, timeout=15)
                     if dr.status_code == 200:
                         dr.encoding = dr.apparent_encoding
                         dsoup = BeautifulSoup(dr.text, "html.parser")
                         kv = parse_table_fields(dsoup)
-                        for u in extract_images(dr.text, dsoup, dr.url):
+                        for u in extract_all_images(dr.text, dsoup, dr.url):
                             if u not in imgs:
                                 imgs.append(u)
                         raw_text = f"{raw_text} {' '.join(dsoup.get_text(' ', strip=True).split())[:300]}"
@@ -294,7 +326,7 @@ def fetch_happycar():
                 "auction_date": "Faol auksion",
                 "condition": ko_to_uz(raw_text[:180]),
                 "detail_url": detail_url,
-                "images": imgs[:25],
+                "images": imgs,
             })
 
             if len(items) >= 20:
