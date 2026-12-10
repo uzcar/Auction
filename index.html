@@ -1,264 +1,232 @@
 <!DOCTYPE html>
 <html lang="uz">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Korea Avtoo Auksion</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Korea Avtoo — Auksion</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
-      background-color: var(--tg-theme-bg-color, #f0f2f5);
-      color: var(--tg-theme-text-color, #111111);
-      margin: 0;
-      padding: 12px;
-    }
-    h2 {
-      text-align: center;
-      margin: 6px 0 12px 0;
-      font-size: 20px;
-    }
-    .top-bar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 12px;
-      color: var(--tg-theme-hint-color, #666666);
-      margin-bottom: 10px;
-    }
-    .search-box {
-      width: 100%;
-      padding: 10px 12px;
-      border-radius: 10px;
-      border: 1px solid #cccccc;
-      background: var(--tg-theme-secondary-bg-color, #ffffff);
-      color: var(--tg-theme-text-color, #111111);
-      box-sizing: border-box;
-      margin-bottom: 10px;
-      font-size: 15px;
-      outline: none;
-    }
-    .filters {
-      display: flex;
-      gap: 8px;
-      margin-bottom: 14px;
-    }
-    .filter-btn {
-      flex: 1;
-      padding: 9px 6px;
-      border-radius: 8px;
-      border: 1px solid #2481cc;
-      background: transparent;
-      color: var(--tg-theme-text-color, #111111);
-      font-weight: bold;
-      font-size: 13px;
-      cursor: pointer;
-    }
-    .filter-btn.active {
-      background: #2481cc;
-      color: #ffffff;
-    }
-    .car-card {
-      background: var(--tg-theme-secondary-bg-color, #ffffff);
-      border-radius: 14px;
-      overflow: hidden;
-      margin-bottom: 16px;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-    }
-    .gallery {
-      display: flex;
-      overflow-x: auto;
-      scroll-snap-type: x mandatory;
-      background: #000000;
-    }
-    .gallery img {
-      width: 100%;
-      height: 220px;
-      object-fit: cover;
-      flex-shrink: 0;
-      scroll-snap-align: start;
-    }
-    .info {
-      padding: 14px;
-    }
-    .badge {
-      display: inline-block;
-      background: #eef6ff;
-      color: #1d4ed8;
-      padding: 4px 8px;
-      border-radius: 6px;
-      font-size: 12px;
-      font-weight: bold;
-      margin-bottom: 6px;
-    }
-    .title {
-      font-size: 17px;
-      font-weight: bold;
-      margin: 0 0 6px 0;
-    }
-    .price {
-      font-size: 16px;
-      color: #16a34a;
-      font-weight: bold;
-      margin-bottom: 8px;
-    }
-    .specs {
-      font-size: 14px;
-      line-height: 1.55;
-      color: var(--tg-theme-hint-color, #555555);
-      margin-bottom: 12px;
-    }
-    .order-btn {
-      width: 100%;
-      padding: 12px;
-      background-color: var(--tg-theme-button-color, #2481cc);
-      color: var(--tg-theme-button-text-color, #ffffff);
-      border: none;
-      border-radius: 10px;
-      font-size: 15px;
-      font-weight: bold;
-      cursor: pointer;
-    }
-    .empty-msg {
-      text-align: center;
-      padding: 24px;
-      font-size: 14px;
-      color: var(--tg-theme-hint-color, #666666);
-    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #0f172a; color: #f8fafc; padding: 14px; padding-bottom: 40px; }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+    .brand { font-size: 18px; font-weight: 700; color: #38bdf8; }
+    .filters { display: flex; gap: 8px; flex-wrap: wrap; }
+    .chip { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; padding: 6px 12px; border-radius: 999px; font-size: 13px; cursor: pointer; }
+    .chip.active { background: #0284c7; color: #fff; border-color: #0284c7; }
+    .search { width: 100%; background: #1e293b; border: 1px solid #334155; color: #fff; padding: 10px 12px; border-radius: 10px; margin-bottom: 14px; font-size: 14px; outline: none; }
+    .search:focus { border-color: #38bdf8; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 14px; overflow: hidden; margin-bottom: 16px; }
+    .gallery-wrap { position: relative; background: #020617; }
+    .main-img-box { position: relative; width: 100%; height: 230px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .main-img { width: 100%; height: 100%; object-fit: cover; cursor: zoom-in; display: block; }
+    .img-count { position: absolute; top: 10px; right: 10px; background: rgba(15, 23, 42, 0.85); color: #fff; font-size: 12px; padding: 4px 9px; border-radius: 999px; }
+    .nav-btn { position: absolute; top: 50%; transform: translateY(-50%); background: rgba(15, 23, 42, 0.72); color: #fff; border: none; width: 34px; height: 34px; border-radius: 50%; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+    .nav-btn.prev { left: 10px; }
+    .nav-btn.next { right: 10px; }
+    .thumbs { display: flex; gap: 6px; padding: 8px 10px; overflow-x: auto; background: #0b1120; }
+    .thumb { width: 58px; height: 44px; object-fit: cover; border-radius: 6px; border: 2px solid transparent; cursor: pointer; flex-shrink: 0; opacity: 0.7; }
+    .thumb.active { border-color: #38bdf8; opacity: 1; }
+    .body { padding: 12px 14px; }
+    .badge { display: inline-block; font-size: 11px; background: #0f172a; color: #38bdf8; border: 1px solid #1e3a8a; padding: 3px 8px; border-radius: 6px; margin-bottom: 6px; }
+    .title { font-size: 15px; font-weight: 700; margin-bottom: 8px; line-height: 1.35; }
+    .specs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; font-size: 12px; color: #cbd5e1; background: #0f172a; padding: 10px; border-radius: 10px; margin-bottom: 10px; }
+    .specs span b { color: #f8fafc; }
+    .cond { font-size: 12px; color: #94a3b8; margin-bottom: 12px; line-height: 1.4; }
+    .actions { display: flex; gap: 8px; }
+    .btn { flex: 1; padding: 10px; border-radius: 10px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; text-align: center; text-decoration: none; }
+    .btn-primary { background: #0284c7; color: #fff; }
+    .btn-sec { background: #334155; color: #f8fafc; }
+    .empty { text-align: center; padding: 40px 16px; color: #94a3b8; }
+    .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.94); z-index: 999; align-items: center; justify-content: center; flex-direction: column; padding: 14px; }
+    .modal.open { display: flex; }
+    .modal img { max-width: 100%; max-height: 82vh; object-fit: contain; border-radius: 8px; }
+    .modal-close { position: absolute; top: 16px; right: 18px; background: #1e293b; color: #fff; border: none; width: 38px; height: 38px; border-radius: 50%; font-size: 20px; cursor: pointer; }
   </style>
 </head>
 <body>
-  <h2>🇰🇷 Korea Avtoo Auksion</h2>
-
-  <div class="top-bar">
-    <span>🔄 Avto-yangilanish: 30s</span>
-    <span id="last-sync">Yuklanmoqda...</span>
+  <div class="top">
+    <div class="brand">Korea Avtoo Auksion</div>
+    <div class="filters">
+      <button class="chip active" data-source="ALL">Barchasi</button>
+      <button class="chip" data-source="Wind Motors">Wind Motors</button>
+      <button class="chip" data-source="Happycar">Happycar</button>
+    </div>
   </div>
 
-  <input
-    type="text"
-    id="search"
-    class="search-box"
-    placeholder="Model yoki holat bo'yicha qidirish..."
-    oninput="applyFilters()"
-  >
+  <input id="searchInput" class="search" type="text" placeholder="Model, raqam yoki holat bo'yicha qidirish..." />
 
-  <div class="filters">
-    <button class="filter-btn active" onclick="setSource('ALL', this)">Barchasi</button>
-    <button class="filter-btn" onclick="setSource('Happycar', this)">Happycar</button>
-    <button class="filter-btn" onclick="setSource('Wind Motors', this)">윈드모터스</button>
+  <div id="list"></div>
+
+  <div id="zoomModal" class="modal" onclick="closeModal(event)">
+    <button class="modal-close" onclick="hideZoom()">×</button>
+    <img id="zoomImg" src="" alt="Rasm" />
   </div>
-
-  <div id="catalog" class="empty-msg">Ma'lumotlar yuklanmoqda...</div>
 
   <script>
-    const tg = window.Telegram.WebApp;
-    tg.expand();
-
-    let allCars = [];
-    let selectedSource = 'ALL';
-
-    function formatTimeNow() {
-      const now = new Date();
-      return now.toTimeString().slice(0, 8);
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+    if (tg) {
+      tg.ready();
+      tg.expand();
     }
 
-    function loadCatalog(isInitial = false) {
-      fetch('cars.json?v=' + Date.now())
-        .then(res => {
-          if (!res.ok) throw new Error('Network error');
-          return res.json();
-        })
-        .then(data => {
-          const list = Array.isArray(data) ? data : [];
-          const changed = JSON.stringify(list) !== JSON.stringify(allCars);
-          if (isInitial || changed) {
-            allCars = list;
-            applyFilters();
-          }
-          document.getElementById('last-sync').innerText = 'Yangilandi: ' + formatTimeNow();
-        })
-        .catch(() => {
-          if (isInitial) {
-            document.getElementById('catalog').innerHTML =
-              "<div class='empty-msg'>Hozircha mashinalar ro'yxati bo'sh yoki cars.json topilmadi.</div>";
-          }
-        });
+    let carsData = [];
+    let currentSource = "ALL";
+    let searchQuery = "";
+    const slideIndex = {};
+
+    function getCarImages(car) {
+      if (Array.isArray(car.images) && car.images.length > 0) {
+        return car.images.filter(Boolean);
+      }
+      if (car.image) return [car.image];
+      return [];
     }
 
-    function setSource(source, btn) {
-      selectedSource = source;
-      document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      applyFilters();
+    function openZoom(url) {
+      const modal = document.getElementById("zoomModal");
+      const zoomImg = document.getElementById("zoomImg");
+      zoomImg.src = url;
+      modal.classList.add("open");
     }
 
-    function applyFilters() {
-      const q = document.getElementById('search').value.trim().toLowerCase();
-      const filtered = allCars.filter(car => {
-        const matchSource = (selectedSource === 'ALL') || (car.source === selectedSource);
-        const searchable = [
-          car.title || '',
-          car.condition || '',
-          car.fuel || '',
-          car.color || '',
-          car.source_label || ''
-        ].join(' ').toLowerCase();
-        const matchText = !q || searchable.includes(q);
-        return matchSource && matchText;
+    function hideZoom() {
+      document.getElementById("zoomModal").classList.remove("open");
+      document.getElementById("zoomImg").src = "";
+    }
+
+    function closeModal(e) {
+      if (e.target.id === "zoomModal") hideZoom();
+    }
+
+    function changeSlide(key, delta, total) {
+      if (!total) return;
+      const cur = slideIndex[key] || 0;
+      slideIndex[key] = (cur + delta + total) % total;
+      render();
+    }
+
+    function selectSlide(key, idx) {
+      slideIndex[key] = idx;
+      render();
+    }
+
+    function sendInquiry(car) {
+      const payload = JSON.stringify({
+        type: "inquiry",
+        source: car.source || "",
+        id: car.id || "",
+        title: car.title || "",
+        price: car.price || "",
+        url: car.detail_url || ""
       });
-      renderCars(filtered);
+
+      if (tg && typeof tg.sendData === "function") {
+        tg.sendData(payload);
+      } else {
+        alert("So'rov tayyorlandi:\n" + car.title);
+      }
     }
 
-    function renderCars(cars) {
-      const container = document.getElementById('catalog');
-      if (!cars.length) {
-        container.innerHTML = "<div class='empty-msg'>Mos mashina topilmadi.</div>";
+    function render() {
+      const listEl = document.getElementById("list");
+      const filtered = carsData.filter((car) => {
+        const matchSource = currentSource === "ALL" || (car.source || "").toLowerCase() === currentSource.toLowerCase();
+        const blob = `${car.id || ""} ${car.title || ""} ${car.condition || ""} ${car.fuel || ""}`.toLowerCase();
+        const matchQuery = !searchQuery || blob.includes(searchQuery.toLowerCase());
+        return matchSource && matchQuery;
+      });
+
+      if (!filtered.length) {
+        listEl.innerHTML = '<div class="empty">Mashinalar topilmadi yoki ma\'lumot yangilanmoqda.</div>';
         return;
       }
 
-      container.innerHTML = cars.map(car => {
-        const imgs = (car.images || [])
-          .map(url => `<img src="${url}" alt="${car.title || 'Avto'}" loading="lazy">`)
-          .join('');
+      listEl.innerHTML = filtered.map((car, idx) => {
+        const key = `${car.source || "car"}_${car.id || idx}_${idx}`;
+        const imgs = getCarImages(car);
+        const activeIdx = Math.min(slideIndex[key] || 0, Math.max(0, imgs.length - 1));
+        const currentImg = imgs[activeIdx] || "";
 
-        const safeTitle = String(car.title || '').replace(/'/g, "").replace(/"/g, "");
-        const safeId = String(car.id || '').replace(/'/g, "");
-        const safeSource = String(car.source || '').replace(/'/g, "");
+        const galleryHtml = imgs.length ? `
+          <div class="gallery-wrap">
+            <div class="main-img-box">
+              <img
+                class="main-img"
+                src="${currentImg}"
+                alt="${car.title || "Mashina"}"
+                onclick="openZoom('${currentImg}')"
+                onerror="this.style.display='none';"
+              />
+              <div class="img-count">${activeIdx + 1} / ${imgs.length}</div>
+              ${imgs.length > 1 ? `
+                <button class="nav-btn prev" onclick="changeSlide('${key}', -1, ${imgs.length})">‹</button>
+                <button class="nav-btn next" onclick="changeSlide('${key}', 1, ${imgs.length})">›</button>
+              ` : ""}
+            </div>
+            ${imgs.length > 1 ? `
+              <div class="thumbs">
+                ${imgs.map((u, tIdx) => `
+                  <img
+                    class="thumb ${tIdx === activeIdx ? "active" : ""}"
+                    src="${u}"
+                    alt="Rasm ${tIdx + 1}"
+                    onclick="selectSlide('${key}', ${tIdx})"
+                    onerror="this.style.display='none';"
+                  />
+                `).join("")}
+              </div>
+            ` : ""}
+          </div>
+        ` : "";
+
+        const safeCar = encodeURIComponent(JSON.stringify(car));
 
         return `
-          <div class="car-card">
-            <div class="gallery">${imgs}</div>
-            <div class="info">
-              <span class="badge">🏛 ${car.source_label || car.source || 'Auksion'}</span>
-              <div class="title">${car.title || 'Nomsiz model'}</div>
-              <div class="price">💰 Narx / Boshlang'ich: ${car.price || '-'}</div>
+          <div class="card">
+            ${galleryHtml}
+            <div class="body">
+              <div class="badge">${car.source_label || car.source || "Auksion"} • ID: ${car.id || "-"}</div>
+              <div class="title">${car.title || "Nomsiz lot"}</div>
               <div class="specs">
-                🛣 Probeg: <b>${car.mileage || '-'}</b><br>
-                ⛽ Yoqilg'i: <b>${car.fuel || '-'}</b> | 🎨 Rang: <b>${car.color || '-'}</b><br>
-                📅 Tugash / Auksion: <b>${car.auction_date || '-'}</b><br>
-                📋 Holati / Shikast: ${car.condition || '-'}
+                <span>Narx: <b>${car.price || "-"}</b></span>
+                <span>Probeg: <b>${car.mileage || "-"}</b></span>
+                <span>Yoqilg'i: <b>${car.fuel || "-"}</b></span>
+                <span>Holat: <b>${car.auction_date || "Faol"}</b></span>
               </div>
-              <button class="order-btn" onclick="orderCar('${safeSource}', '${safeId}', '${safeTitle}')">
-                📩 So'rov yuborish
-              </button>
+              <div class="cond">${car.condition || ""}</div>
+              <div class="actions">
+                <button class="btn btn-primary" onclick="sendInquiry(JSON.parse(decodeURIComponent('${safeCar}')))">So'rov yuborish</button>
+                ${car.detail_url ? `<a class="btn btn-sec" href="${car.detail_url}" target="_blank" rel="noopener">Asl sahifa</a>` : ""}
+              </div>
             </div>
           </div>
         `;
-      }).join('');
+      }).join("");
     }
 
-    function orderCar(source, id, title) {
-      tg.sendData(JSON.stringify({
-        action: 'order_car',
-        source: source,
-        car_id: id,
-        car_title: title
-      }));
-    }
+    document.querySelectorAll(".chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".chip").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentSource = btn.dataset.source;
+        render();
+      });
+    });
 
-    loadCatalog(true);
-    setInterval(() => loadCatalog(false), 30000);
+    document.getElementById("searchInput").addEventListener("input", (e) => {
+      searchQuery = e.target.value.trim();
+      render();
+    });
+
+    fetch("cars.json?t=" + Date.now())
+      .then((r) => r.json())
+      .then((data) => {
+        carsData = Array.isArray(data) ? data : [];
+        render();
+      })
+      .catch(() => {
+        document.getElementById("list").innerHTML = '<div class="empty">cars.json yuklanmadi.</div>';
+      });
   </script>
 </body>
 </html>
